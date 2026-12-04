@@ -202,7 +202,7 @@ public class AddListElementRequest extends ConfirmedRequestService {
             List<Encodable> values = new ArrayList<>();
             while (readEnd(queue) != 3) {
                 errorIndex++;
-                values.add(read(queue, def.getPropertyTypeDefinition().getClazz()));
+                values.add(readListElement(queue, def.getPropertyTypeDefinition().getClazz()));
             }
             popEnd(queue, 3);
             listOfElements = new SequenceOf<>(values);

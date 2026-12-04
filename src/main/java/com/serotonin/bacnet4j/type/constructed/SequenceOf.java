@@ -70,7 +70,7 @@ public class SequenceOf<E extends Encodable> extends BaseType implements Iterabl
     public SequenceOf(final ByteQueue queue, final Class<E> clazz) throws BACnetException {
         values = new ArrayList<>();
         while (peekTagNumber(queue) != -1)
-            values.add(read(queue, clazz));
+            values.add(readListElement(queue, clazz));
     }
 
     public SequenceOf(final ByteQueue queue, final int count, final Class<E> clazz) throws BACnetException {
@@ -83,7 +83,7 @@ public class SequenceOf<E extends Encodable> extends BaseType implements Iterabl
     public SequenceOf(final ByteQueue queue, final Class<E> clazz, final int contextId) throws BACnetException {
         values = new ArrayList<>();
         while (readEnd(queue) != contextId)
-            values.add(read(queue, clazz));
+            values.add(readListElement(queue, clazz));
     }
 
     public E getBase1(final int indexBase1) {

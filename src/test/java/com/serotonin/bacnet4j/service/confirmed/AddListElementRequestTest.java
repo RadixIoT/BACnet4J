@@ -28,6 +28,7 @@
 package com.serotonin.bacnet4j.service.confirmed;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 
 import org.junit.After;
 import org.junit.Before;
@@ -35,6 +36,7 @@ import org.junit.Test;
 
 import com.serotonin.bacnet4j.LocalDevice;
 import com.serotonin.bacnet4j.TestUtils;
+import com.serotonin.bacnet4j.exception.BACnetErrorException;
 import com.serotonin.bacnet4j.npdu.test.TestNetwork;
 import com.serotonin.bacnet4j.npdu.test.TestNetworkMap;
 import com.serotonin.bacnet4j.npdu.test.TestNetworkUtils;
@@ -48,10 +50,12 @@ import com.serotonin.bacnet4j.type.enumerated.ErrorCode;
 import com.serotonin.bacnet4j.type.enumerated.ObjectType;
 import com.serotonin.bacnet4j.type.enumerated.PropertyIdentifier;
 import com.serotonin.bacnet4j.type.enumerated.VtClass;
+import com.serotonin.bacnet4j.type.error.ChangeListError;
 import com.serotonin.bacnet4j.type.primitive.CharacterString;
 import com.serotonin.bacnet4j.type.primitive.ObjectIdentifier;
 import com.serotonin.bacnet4j.type.primitive.Real;
 import com.serotonin.bacnet4j.type.primitive.UnsignedInteger;
+import com.serotonin.bacnet4j.util.sero.ByteQueue;
 
 public class AddListElementRequestTest {
     private final TestNetworkMap map = new TestNetworkMap();
@@ -247,5 +251,33 @@ public class AddListElementRequestTest {
                 new SequenceOf<>(new Real(5), new Real(6), new Real(7), new Real(8), new Real(10), new Real(11)), //
                 new SequenceOf<>(new CharacterString("a"), new CharacterString("b")), //
                 new Real(9)), aol);
+    }
+
+    /**
+     * SetpointReference has only an optional field, so it can be decoded without using any octets. A request for
+     * such a property in which the list of elements does not start with the tag of that field, or is truncated,
+     * previously caused the decoding loop to never end and to add an element on every pass.
+     */
+    @Test(timeout = 10_000)
+    public void elementThatUsesNoDataIsAnError() {
+        // Truncated after the opening tag of the list of elements.
+        assertElementDecodeError(AddListElementRequest.TYPE_ID);
+        // A tag that is neither the optional field nor the closing tag of the list of elements.
+        assertElementDecodeError(AddListElementRequest.TYPE_ID, (byte) 0x19, (byte) 0x00, (byte) 0x3f);
+    }
+
+    static void assertElementDecodeError(byte serviceChoice, byte... listOfElements) {
+        ByteQueue queue = new ByteQueue();
+        new ObjectIdentifier(ObjectType.loop, 0).write(queue, 0);
+        PropertyIdentifier.setpointReference.write(queue, 1);
+        queue.push((byte) 0x3e);
+        queue.push(listOfElements);
+
+        BACnetErrorException e = assertThrows(BACnetErrorException.class,
+                () -> ConfirmedRequestService.createConfirmedRequestService(serviceChoice, queue));
+        ChangeListError error = (ChangeListError) e.getBacnetError().getError();
+        TestUtils.assertErrorClassAndCode(error.getErrorClassAndCode(), ErrorClass.property,
+                ErrorCode.invalidDataType);
+        assertEquals(new UnsignedInteger(1), error.getFirstFailedElementNumber());
     }
 }

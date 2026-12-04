@@ -28,13 +28,16 @@
 package com.serotonin.bacnet4j.type;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 
 import java.io.UnsupportedEncodingException;
 
 import org.junit.Test;
 
+import com.serotonin.bacnet4j.TestUtils;
 import com.serotonin.bacnet4j.enums.DayOfWeek;
 import com.serotonin.bacnet4j.enums.Month;
+import com.serotonin.bacnet4j.exception.BACnetErrorException;
 import com.serotonin.bacnet4j.exception.BACnetException;
 import com.serotonin.bacnet4j.type.constructed.CalendarEntry;
 import com.serotonin.bacnet4j.type.constructed.DateRange;
@@ -43,6 +46,8 @@ import com.serotonin.bacnet4j.type.constructed.LightingCommand;
 import com.serotonin.bacnet4j.type.constructed.PortPermission;
 import com.serotonin.bacnet4j.type.constructed.Scale;
 import com.serotonin.bacnet4j.type.constructed.TimerStateChangeValue;
+import com.serotonin.bacnet4j.type.enumerated.ErrorClass;
+import com.serotonin.bacnet4j.type.enumerated.ErrorCode;
 import com.serotonin.bacnet4j.type.enumerated.LightingOperation;
 import com.serotonin.bacnet4j.type.enumerated.ObjectType;
 import com.serotonin.bacnet4j.type.primitive.BitString;
@@ -288,5 +293,23 @@ public class EncodableTest {
 
         final TimerStateChangeValue value2 = Encodable.read(queue, TimerStateChangeValue.class, ctxId);
         assertEquals(value, value2);
+    }
+
+    /**
+     * Decoding from a queue that has no data fails as a decoding error, and not with an unchecked exception from the
+     * queue.
+     */
+    @Test
+    public void decodingFromAnEmptyQueueIsAnError() {
+        BACnetErrorException e = assertThrows(BACnetErrorException.class,
+                () -> Encodable.read(new ByteQueue(), Primitive.class));
+        TestUtils.assertErrorClassAndCode(e.getBacnetError().getError().getErrorClassAndCode(), ErrorClass.property,
+                ErrorCode.invalidDataType);
+
+        // An empty queue does not match any context id, including -1, which is the value that means "no tag".
+        e = assertThrows(BACnetErrorException.class,
+                () -> Encodable.read(new ByteQueue(), UnsignedInteger.class, -1));
+        TestUtils.assertErrorClassAndCode(e.getBacnetError().getError().getErrorClassAndCode(), ErrorClass.property,
+                ErrorCode.missingRequiredParameter);
     }
 }

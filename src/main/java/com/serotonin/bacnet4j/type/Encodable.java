@@ -198,8 +198,10 @@ abstract public class Encodable {
     /**
      * Check if the tag number at the beginning of the queue matches the given context id.
      */
-    private static boolean matchContextId(final ByteQueue queue, final int contextId) {
-        return peekTagNumber(queue) == contextId;
+    private static boolean matchContextId(ByteQueue queue, int contextId) {
+        // An empty queue has no tag to match. peekTagNumber returns -1 for it, which must not be taken as a match
+        // for a context id of -1, because the callers then read the tag octet.
+        return queue.size() > 0 && peekTagNumber(queue) == contextId;
     }
 
     /**
@@ -226,6 +228,22 @@ abstract public class Encodable {
     //
     // Reading
     //
+
+    /**
+     * Reads one element of a list whose end is found by looking for a tag, and not from a count. A type in which
+     * every field is optional, such as SetpointReference, can be decoded without using any octets. The condition of
+     * the loop that reads the list would then never change, and an element would be added on every pass until memory
+     * was exhausted. This fails instead.
+     */
+    protected static <T extends Encodable> T readListElement(ByteQueue queue, Class<T> clazz) throws BACnetException {
+        int remaining = queue.size();
+        T value = read(queue, clazz);
+        if (queue.size() == remaining) {
+            throw new BACnetErrorException(ErrorClass.property, ErrorCode.invalidDataType,
+                    "A list element was decoded without using any data");
+        }
+        return value;
+    }
 
     @SuppressWarnings("unchecked")
     public static <T extends Encodable> T read(final ByteQueue queue, final Class<T> clazz) throws BACnetException {
