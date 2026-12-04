@@ -173,7 +173,9 @@ public abstract class Encodable {
      * Check if the tag number at the beginning of the queue matches the given context id.
      */
     private static boolean matchContextId(ByteQueue queue, int contextId) {
-        return peekTagNumber(queue) == contextId;
+        // An empty queue has no tag to match. peekTagNumber returns -1 for it, which must not be taken as a match
+        // for a context id of -1, because the callers then read the tag octet.
+        return queue.size() > 0 && peekTagNumber(queue) == contextId;
     }
 
     /**

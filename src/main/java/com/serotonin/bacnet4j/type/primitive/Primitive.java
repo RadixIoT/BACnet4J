@@ -62,6 +62,11 @@ public abstract class Primitive extends Encodable {
      * Creates a primitive value where it is encoded immediately in the queue.
      */
     public static Primitive createPrimitive(ByteQueue queue) throws BACnetErrorException {
+        if (queue.size() == 0) {
+            throw new BACnetErrorException(ErrorClass.property, ErrorCode.invalidDataEncoding,
+                    "No data remaining where a primitive value was expected");
+        }
+
         // Get the first byte. The 4 high-order bits will tell us what the data type is.
         byte type = queue.peek(0);
         type = (byte) ((type & 0xff) >> 4);
