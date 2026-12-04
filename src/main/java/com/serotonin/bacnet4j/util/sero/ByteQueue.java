@@ -39,6 +39,8 @@ import org.apache.commons.lang3.StringUtils;
 import com.serotonin.bacnet4j.exception.BACnetRuntimeException;
 
 public class ByteQueue implements Cloneable {
+    private static final int DEFAULT_SIZE = 128;
+
     private byte[] queue;
     private int head = -1;
     private int tail = 0;
@@ -49,7 +51,7 @@ public class ByteQueue implements Cloneable {
     private int markSize;
 
     public ByteQueue() {
-        this(1024);
+        this(DEFAULT_SIZE);
     }
 
     public ByteQueue(int initialLength) {
@@ -80,7 +82,7 @@ public class ByteQueue implements Cloneable {
 
     public void push(byte b) {
         if (room() == 0)
-            expand();
+            expand(1);
 
         queue[tail] = b;
 
@@ -172,8 +174,8 @@ public class ByteQueue implements Cloneable {
         if (length == 0)
             return;
 
-        while (room() < length)
-            expand();
+        if (room() < length)
+            expand(length);
 
         int tailLength = queue.length - tail;
         readImpl(in, tail, Math.min(tailLength, length));
@@ -205,8 +207,8 @@ public class ByteQueue implements Cloneable {
         if (length == 0)
             return;
 
-        while (room() < length)
-            expand();
+        if (room() < length)
+            expand(length);
 
         int tailLength = queue.length - tail;
         System.arraycopy(b, pos, queue, tail, Math.min(tailLength, length));
@@ -249,8 +251,8 @@ public class ByteQueue implements Cloneable {
         if (length == 0)
             return;
 
-        while (room() < length)
-            expand();
+        if (room() < length)
+            expand(length);
 
         int tailLength = queue.length - tail;
         source.get(queue, tail, Math.min(tailLength, length));
@@ -525,23 +527,21 @@ public class ByteQueue implements Cloneable {
         return queue.length - size;
     }
 
-    private void expand() {
-        byte[] newb = new byte[queue.length * 2];
+    /**
+     * Increases the capacity so that there is room for at least the given number of additional octets. The capacity
+     * is at least doubled, and is never less than the default, so a queue that was created with a length of 0 can
+     * also grow.
+     */
+    private void expand(int required) {
+        byte[] newb = new byte[Math.max(DEFAULT_SIZE, Math.max(queue.length * 2, size + required))];
 
-        if (head == -1) {
-            queue = newb;
-            return;
+        if (size > 0) {
+            // The contents are moved to the start of the new array.
+            peek(newb, 0, size);
+            head = 0;
+            tail = size;
         }
 
-        if (tail > head) {
-            System.arraycopy(queue, head, newb, head, tail - head);
-            queue = newb;
-            return;
-        }
-
-        System.arraycopy(queue, head, newb, head + queue.length, queue.length - head);
-        System.arraycopy(queue, 0, newb, 0, tail);
-        head += queue.length;
         queue = newb;
     }
 
