@@ -39,6 +39,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -60,6 +61,7 @@ import com.serotonin.bacnet4j.apdu.SegmentACK;
 import com.serotonin.bacnet4j.apdu.Segmentable;
 import com.serotonin.bacnet4j.enums.MaxApduLength;
 import com.serotonin.bacnet4j.event.DeviceEventHandler;
+import com.serotonin.bacnet4j.event.ExceptionDispatcher;
 import com.serotonin.bacnet4j.exception.BACnetException;
 import com.serotonin.bacnet4j.exception.BACnetTimeoutException;
 import com.serotonin.bacnet4j.npdu.NPDU;
@@ -120,6 +122,65 @@ public class DefaultTransportTest {
 
     private static Address getSourceAddress() {
         return new Address(0, new byte[] {2});
+    }
+
+    /**
+     * A segmented ConfirmedRequest whose first segment has no service data, followed by a segment that does have
+     * service data. The first segment creates a zero-length ByteQueue as the assembly buffer. Appending the second
+     * segment to it previously never returned, because doubling a length of zero did not create any room, and this
+     * stopped the transport thread.
+     * <p>
+     * The APDUs are the ones given in the report of this fault, decoded from their octets so that the actual
+     * ConfirmedRequest and ByteQueue code is used.
+     */
+    @Test(timeout = 10_000)
+    public void segmentedRequestWithEmptyFirstSegmentIsAssembled() throws Exception {
+        Network network = mock(Network.class);
+        when(network.isThisNetwork(any())).thenReturn(true);
+        when(network.getAllLocalAddresses()).thenReturn(new Address[] {getSourceAddress()});
+
+        LocalDevice localDevice = mock(LocalDevice.class);
+        when(localDevice.getClock()).thenReturn(Clock.systemUTC());
+        when(localDevice.getEventHandler()).thenReturn(new DeviceEventHandler());
+        when(localDevice.getExceptionDispatcher()).thenReturn(new ExceptionDispatcher());
+
+        ServicesSupported servicesSupported = new ServicesSupported();
+        servicesSupported.setAll(true);
+        when(localDevice.getServicesSupported()).thenReturn(servicesSupported);
+
+        DefaultTransport transport = new DefaultTransport(network);
+        transport.setLocalDevice(localDevice);
+        transport.initialize();
+
+        try {
+            Address from = new Address(0, new byte[] {1});
+
+            // Segmented, more follows, invoke id 1, sequence number 0, proposed window size 1, service choice 12,
+            // and no service data.
+            ConfirmedRequest first = (ConfirmedRequest) APDU.createAPDU(servicesSupported,
+                    new ByteQueue(new byte[] {0x0c, 0x00, 0x01, 0x00, 0x01, 0x0c}));
+            assertEquals(0, first.getServiceData().size());
+
+            // Segmented, no more follows, invoke id 1, sequence number 1, proposed window size 1, service choice 12,
+            // and one octet of service data.
+            ConfirmedRequest second = (ConfirmedRequest) APDU.createAPDU(servicesSupported,
+                    new ByteQueue(new byte[] {0x08, 0x00, 0x01, 0x01, 0x01, 0x0c, 0x00}));
+
+            addIncomingNPDU(transport, from, first);
+            verify(network, timeout(5000)).sendAPDU(eq(from), any(),
+                    eq(new SegmentACK(false, true, (byte) 1, 0, 1, true)), eq(false));
+
+            // The acknowledgement of the final segment is sent before its data is appended, so it does not show
+            // that the append returned. The assembled request has invalid service data, and the reply to it is sent
+            // after the append. That reply is the third APDU, and it shows that the transport thread was not
+            // stopped.
+            addIncomingNPDU(transport, from, second);
+            verify(network, timeout(5000)).sendAPDU(eq(from), any(),
+                    eq(new SegmentACK(false, true, (byte) 1, 1, 1, false)), eq(false));
+            verify(network, timeout(5000).times(3)).sendAPDU(eq(from), any(), any(), eq(false));
+        } finally {
+            transport.terminate();
+        }
     }
 
     // Recreation of this issue: https://github.com/infiniteautomation/BACnet4J/issues/7
