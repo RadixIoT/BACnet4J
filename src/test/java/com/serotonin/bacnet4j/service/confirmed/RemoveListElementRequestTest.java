@@ -277,4 +277,18 @@ public class RemoveListElementRequestTest {
                 new SequenceOf<>(), //
                 new Real(9)), aol);
     }
+
+    /**
+     * SetpointReference has only an optional field, so it can be decoded without using any octets. A request for
+     * such a property in which the list of elements does not start with the tag of that field, or is truncated,
+     * previously caused the decoding loop to never end and to add an element on every pass.
+     */
+    @Test(timeout = 10_000)
+    public void elementThatUsesNoDataIsAnError() {
+        // Truncated after the opening tag of the list of elements.
+        AddListElementRequestTest.assertElementDecodeError(RemoveListElementRequest.TYPE_ID);
+        // A tag that is neither the optional field nor the closing tag of the list of elements.
+        AddListElementRequestTest.assertElementDecodeError(RemoveListElementRequest.TYPE_ID, (byte) 0x19, (byte) 0x00,
+                (byte) 0x3f);
+    }
 }
